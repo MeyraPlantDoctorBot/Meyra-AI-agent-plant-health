@@ -1,0 +1,328 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Hardened Helper Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return request.auth != null && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        ('email_verified' in request.auth.token &&
+         request.auth.token.email_verified == true &&
+         'email' in request.auth.token &&
+         request.auth.token.email == 'anaurge22@gmail.com')
+      );
+    }
+
+    function isExpertOrAdmin() {
+      return isAdmin() || (
+        isSignedIn() && exists(/databases/$(database)/documents/experts/$(request.auth.uid))
+      );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // ==========================================
+    // SCHEMA VALIDATION HELPERS
+    // ==========================================
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+             data.name is string && data.name.size() > 0 && data.name.size() <= 120 &&
+             (!('phone' in data) || (data.phone is string && data.phone.size() <= 50)) &&
+             data.region is string && data.region.size() > 0 && data.region.size() <= 100 &&
+             (!('zoneWoreda' in data) || (data.zoneWoreda is string && data.zoneWoreda.size() <= 100)) &&
+             (!('farmSizeHectares' in data) || (data.farmSizeHectares is number && data.farmSizeHectares >= 0.0 && data.farmSizeHectares <= 100000.0)) &&
+             (!('preferredLanguage' in data) || (data.preferredLanguage is string && data.preferredLanguage.size() <= 10));
+    }
+
+    function isValidCropDiagnosis(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+             data.cropName is string && data.cropName.size() > 0 && data.cropName.size() <= 80 &&
+             (!('symptomDescription' in data) || (data.symptomDescription is string && data.symptomDescription.size() <= 2000)) &&
+             data.diagnosisName is string && data.diagnosisName.size() > 0 && data.diagnosisName.size() <= 150 &&
+             data.confidenceScore is int && data.confidenceScore >= 0 && data.confidenceScore <= 100 &&
+             (!('ipmTreatmentPlan' in data) || (data.ipmTreatmentPlan is string && data.ipmTreatmentPlan.size() <= 3000)) &&
+             (!('organicControl' in data) || (data.organicControl is string && data.organicControl.size() <= 2000)) &&
+             (!('chemicalControl' in data) || (data.chemicalControl is string && data.chemicalControl.size() <= 2000)) &&
+             (!('dosageAndSafety' in data) || (data.dosageAndSafety is string && data.dosageAndSafety.size() <= 2000)) &&
+             (!('severityLevel' in data) || (data.severityLevel is string && data.severityLevel.size() <= 40)) &&
+             (!('isResolved' in data) || data.isResolved is bool) &&
+             (!('languageUsed' in data) || (data.languageUsed is string && data.languageUsed.size() <= 10)) &&
+             (!('validationStatus' in data) || (data.validationStatus is string && data.validationStatus.size() <= 40)) &&
+             (!('agronomistNotes' in data) || (data.agronomistNotes is string && data.agronomistNotes.size() <= 2000)) &&
+             (!('agronomistName' in data) || (data.agronomistName is string && data.agronomistName.size() <= 120));
+    }
+
+    function isValidPostHarvestRecord(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+             data.cropName is string && data.cropName.size() > 0 && data.cropName.size() <= 80 &&
+             data.harvestQuantityKg is number && data.harvestQuantityKg >= 0.0 && data.harvestQuantityKg <= 1000000.0 &&
+             (!('moistureContentPercent' in data) || (data.moistureContentPercent is number && data.moistureContentPercent >= 0.0 && data.moistureContentPercent <= 100.0)) &&
+             data.storageMethod is string && data.storageMethod.size() > 0 && data.storageMethod.size() <= 120 &&
+             (!('expectedLossReductionPercent' in data) || (data.expectedLossReductionPercent is int && data.expectedLossReductionPercent >= 0 && data.expectedLossReductionPercent <= 100)) &&
+             (!('marketTarget' in data) || (data.marketTarget is string && data.marketTarget.size() <= 120));
+    }
+
+    function isValidTreatmentRecord(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+             (!('cropRecordId' in data) || (data.cropRecordId is string && data.cropRecordId.size() <= 128)) &&
+             data.cropName is string && data.cropName.size() > 0 && data.cropName.size() <= 80 &&
+             data.treatmentName is string && data.treatmentName.size() > 0 && data.treatmentName.size() <= 150 &&
+             data.treatmentType is string && data.treatmentType.size() > 0 && data.treatmentType.size() <= 60 &&
+             (!('appliedDosage' in data) || (data.appliedDosage is string && data.appliedDosage.size() <= 300)) &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 2000)) &&
+             (!('effectiveness' in data) || (data.effectiveness is string && data.effectiveness.size() <= 60));
+    }
+
+    function isValidAiAdvisory(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+             data.cropName is string && data.cropName.size() > 0 && data.cropName.size() <= 80 &&
+             (!('agroZone' in data) || (data.agroZone is string && data.agroZone.size() <= 120)) &&
+             data.targetAudience in ['FARMER', 'DEVELOPMENT_AGENT', 'AGRONOMIST'] &&
+             data.languageCode in ['EN', 'AM', 'OM'] &&
+             data.question is string && data.question.size() > 0 && data.question.size() <= 1500 &&
+             data.aiDraftRecommendation is string && data.aiDraftRecommendation.size() > 0 && data.aiDraftRecommendation.size() <= 4000 &&
+             (!('modelUsed' in data) || (data.modelUsed is string && data.modelUsed.size() <= 80)) &&
+             data.reviewStatus in ['PENDING_EXPERT_REVIEW', 'OFFICIAL_APPROVED', 'REJECTED'] &&
+             (!('expertName' in data) || (data.expertName is string && data.expertName.size() <= 120)) &&
+             (!('expertNotes' in data) || (data.expertNotes is string && data.expertNotes.size() <= 1500));
+    }
+
+    function isValidOfficialAdvisory(data) {
+      return data.cropName is string && data.cropName.size() > 0 && data.cropName.size() <= 80 &&
+             (!('agroZone' in data) || (data.agroZone is string && data.agroZone.size() <= 120)) &&
+             data.languageCode in ['EN', 'AM', 'OM'] &&
+             data.title is string && data.title.size() > 0 && data.title.size() <= 160 &&
+             data.advisoryText is string && data.advisoryText.size() > 0 && data.advisoryText.size() <= 4000 &&
+             data.approvedByName is string && data.approvedByName.size() > 0 && data.approvedByName.size() <= 120 &&
+             data.approvedByUid is string && data.approvedByUid.size() <= 128 &&
+             data.status in ['OFFICIAL', 'ARCHIVED'];
+    }
+
+    function isValidAiMonitoringLog(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+             data.domain in ['AGRICULTURAL', 'DEV_MAINTENANCE'] &&
+             data.status in ['SUCCESS', 'FALLBACK_SUCCESS', 'OFFLINE_FALLBACK', 'QUOTA_EXCEEDED', 'TIMEOUT', 'API_ERROR', 'UNAUTHORIZED_DENIED'] &&
+             data.modelUsed is string && data.modelUsed.size() <= 80 &&
+             data.latencyMs is int && data.latencyMs >= 0 && data.latencyMs <= 300000 &&
+             data.languageCode in ['EN', 'AM', 'OM'] &&
+             (!('redactedPromptPreview' in data) || (data.redactedPromptPreview is string && data.redactedPromptPreview.size() <= 120)) &&
+             (!('errorSummary' in data) || (data.errorSummary is string && data.errorSummary.size() <= 240));
+    }
+
+    // ==========================================
+    // USER PROFILE RULES
+    // ==========================================
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false; // User profiles cannot be listed publicly
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'name', 'region', 'createdAt']) &&
+                       incoming().createdAt is timestamp &&
+                       incoming().createdAt <= request.time &&
+                       (!('updatedAt' in incoming()) || (incoming().updatedAt is timestamp && incoming().updatedAt <= request.time)) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (!('updatedAt' in incoming()) || (incoming().updatedAt is timestamp && incoming().updatedAt <= request.time)) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'region', 'zoneWoreda', 'farmSizeHectares', 'preferredLanguage', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // ==========================================
+      // CROP DIAGNOSES SUBCOLLECTION
+      // ==========================================
+      match /diagnoses/{diagnosisId} {
+        allow get: if isOwner(userId) && isValidId(diagnosisId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(diagnosisId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll(['userId', 'cropName', 'diagnosisName', 'confidenceScore', 'createdAt']) &&
+                         incoming().createdAt is timestamp &&
+                         incoming().createdAt <= request.time &&
+                         (!('updatedAt' in incoming()) || (incoming().updatedAt is timestamp && incoming().updatedAt <= request.time)) &&
+                         isValidCropDiagnosis(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(diagnosisId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         (!('updatedAt' in incoming()) || (incoming().updatedAt is timestamp && incoming().updatedAt <= request.time)) &&
+                         isValidCropDiagnosis(incoming()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['isResolved', 'symptomDescription', 'severityLevel', 'ipmTreatmentPlan', 'organicControl', 'chemicalControl', 'dosageAndSafety', 'validationStatus', 'agronomistNotes', 'agronomistName', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(diagnosisId);
+      }
+
+      // ==========================================
+      // POST-HARVEST STORAGE SUBCOLLECTION
+      // ==========================================
+      match /post_harvest_records/{recordId} {
+        allow get: if isOwner(userId) && isValidId(recordId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(recordId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll(['userId', 'cropName', 'harvestQuantityKg', 'storageMethod', 'createdAt']) &&
+                         incoming().createdAt is timestamp &&
+                         incoming().createdAt <= request.time &&
+                         (!('updatedAt' in incoming()) || (incoming().updatedAt is timestamp && incoming().updatedAt <= request.time)) &&
+                         isValidPostHarvestRecord(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(recordId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         (!('updatedAt' in incoming()) || (incoming().updatedAt is timestamp && incoming().updatedAt <= request.time)) &&
+                         isValidPostHarvestRecord(incoming()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['harvestQuantityKg', 'moistureContentPercent', 'storageMethod', 'expectedLossReductionPercent', 'marketTarget', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(recordId);
+      }
+
+      // ==========================================
+      // TREATMENTS SUBCOLLECTION
+      // ==========================================
+      match /treatments/{treatmentId} {
+        allow get: if isOwner(userId) && isValidId(treatmentId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(treatmentId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll(['userId', 'cropName', 'treatmentName', 'treatmentType', 'createdAt']) &&
+                         incoming().createdAt is timestamp &&
+                         incoming().createdAt <= request.time &&
+                         (!('updatedAt' in incoming()) || (incoming().updatedAt is timestamp && incoming().updatedAt <= request.time)) &&
+                         isValidTreatmentRecord(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(treatmentId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         (!('updatedAt' in incoming()) || (incoming().updatedAt is timestamp && incoming().updatedAt <= request.time)) &&
+                         isValidTreatmentRecord(incoming()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['appliedDosage', 'notes', 'effectiveness', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(treatmentId);
+      }
+
+      // ==========================================
+      // AI ADVISORIES (PRELIMINARY -> EXPERT REVIEW)
+      // ==========================================
+      match /ai_advisories/{advisoryId} {
+        allow get: if (isOwner(userId) || isExpertOrAdmin()) && isValidId(advisoryId);
+        allow list: if isOwner(userId) || isExpertOrAdmin();
+
+        allow create: if isOwner(userId) &&
+                         isValidId(advisoryId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().reviewStatus == 'PENDING_EXPERT_REVIEW' &&
+                         incoming().keys().hasAll(['userId', 'cropName', 'targetAudience', 'languageCode', 'question', 'aiDraftRecommendation', 'reviewStatus', 'createdAt']) &&
+                         incoming().createdAt is timestamp &&
+                         incoming().createdAt <= request.time &&
+                         (!('updatedAt' in incoming()) || (incoming().updatedAt is timestamp && incoming().updatedAt <= request.time)) &&
+                         isValidAiAdvisory(incoming());
+
+        allow update: if isExpertOrAdmin() &&
+                         isValidId(advisoryId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         (!('updatedAt' in incoming()) || (incoming().updatedAt is timestamp && incoming().updatedAt <= request.time)) &&
+                         isValidAiAdvisory(incoming()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['reviewStatus', 'expertName', 'expertNotes', 'updatedAt']);
+
+        allow delete: if (isOwner(userId) || isAdmin()) && isValidId(advisoryId);
+      }
+    }
+
+    // ==========================================
+    // EXPERT-VERIFIED OFFICIAL ADVISORIES
+    // ==========================================
+    match /official_advisories/{advisoryId} {
+      allow get, list: if isSignedIn();
+
+      allow create: if isExpertOrAdmin() &&
+                       isValidId(advisoryId) &&
+                       incoming().approvedByUid == request.auth.uid &&
+                       incoming().keys().hasAll(['cropName', 'languageCode', 'title', 'advisoryText', 'approvedByName', 'approvedByUid', 'status', 'createdAt']) &&
+                       incoming().createdAt is timestamp &&
+                       incoming().createdAt <= request.time &&
+                       (!('updatedAt' in incoming()) || (incoming().updatedAt is timestamp && incoming().updatedAt <= request.time)) &&
+                       isValidOfficialAdvisory(incoming());
+
+      allow update: if isAdmin() &&
+                       isValidId(advisoryId) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().approvedByUid == existing().approvedByUid &&
+                       isValidOfficialAdvisory(incoming());
+
+      allow delete: if isAdmin() && isValidId(advisoryId);
+    }
+
+    // ==========================================
+    // ADMIN AI MONITORING TELEMETRY (APPEND-ONLY)
+    // ==========================================
+    match /admin_ai_monitoring/{logId} {
+      allow get, list: if isAdmin();
+
+      allow create: if isSignedIn() &&
+                       isValidId(logId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'domain', 'status', 'modelUsed', 'latencyMs', 'languageCode', 'createdAt']) &&
+                       incoming().createdAt is timestamp &&
+                       incoming().createdAt <= request.time &&
+                       isValidAiMonitoringLog(incoming());
+
+      allow update, delete: if false;
+    }
+
+    // ==========================================
+    // ADMIN & EXPERT ROLE ALLOWLISTS
+    // ==========================================
+    match /admins/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if isAdmin();
+      allow create, update, delete: if isAdmin() && isValidId(userId);
+    }
+
+    match /experts/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if isAdmin();
+      allow create, update, delete: if isAdmin() && isValidId(userId);
+    }
+  }
+}

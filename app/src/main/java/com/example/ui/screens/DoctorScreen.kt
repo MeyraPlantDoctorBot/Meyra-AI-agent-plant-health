@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -40,6 +41,7 @@ import com.example.data.api.DiagnosticResult
 import com.example.data.weather.AgroWeatherCondition
 import com.example.ui.MeyraLanguage
 import com.example.ui.MeyraViewModel
+import com.example.ui.components.CameraXCaptureDialog
 import com.example.ui.theme.*
 import java.util.Locale
 
@@ -53,7 +55,9 @@ fun DoctorScreen(
     val weather by viewModel.agroWeather.collectAsState()
     val selectedLang by viewModel.selectedLanguage.collectAsState()
     val isSpeaking by viewModel.isSpeaking.collectAsState()
+    val bioscienceState by viewModel.bioscienceUiState.collectAsState()
     val context = LocalContext.current
+
 
     var showCameraViewFinder by remember { mutableStateOf(false) }
 
@@ -173,11 +177,98 @@ fun DoctorScreen(
                     }
                 )
 
+                // Telegram-Style Bot Quick Command Bar
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Telegram MDPHC Commands:",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MeyraGreenDark
+                    )
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        val telegramCommands = listOf(
+                            "/diagnose" to "📸 /diagnose",
+                            "/bioscience" to "🧬 /bioscience",
+                            "/climate" to "🌤️ /climate",
+                            "/start" to "🌿 /start",
+                            "/help" to "❓ /help",
+                            "/about" to "ℹ️ /about"
+                        )
+                        items(telegramCommands) { (cmd, label) ->
+                            SuggestionChip(
+                                onClick = {
+                                    viewModel.runTelegramCommand(cmd)
+                                },
+                                label = { Text(label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) },
+                                colors = SuggestionChipDefaults.suggestionChipColors(
+                                    containerColor = if (cmd == "/bioscience") MeyraGreenPrimary.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surface
+                                ),
+                                border = BorderStroke(1.dp, if (cmd == "/bioscience") MeyraGreenPrimary else MeyraCardBorder)
+                            )
+
+                        }
+                    }
+                }
+
+                // Telegram Command Output Banner
+                bioscienceState.commandResponseText?.let { cmdResponse ->
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = MeyraLeafMint.copy(alpha = 0.25f)),
+                        border = BorderStroke(1.dp, MeyraGreenPrimary.copy(alpha = 0.4f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Default.SmartToy, contentDescription = null, tint = MeyraGreenPrimary, modifier = Modifier.size(20.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Meyra Assistant Response", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+                                }
+                                Row {
+                                    IconButton(
+                                        onClick = {
+                                            if (isSpeaking) viewModel.stopSpeaking() else viewModel.speakCustomText(cmdResponse)
+                                        },
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isSpeaking) Icons.Default.Stop else Icons.Default.VolumeUp,
+                                            contentDescription = "Listen",
+                                            tint = MeyraGreenPrimary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { viewModel.clearCommandResponse() },
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        Icon(Icons.Default.Close, contentDescription = "Close", modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                            }
+                            Text(
+                                text = cmdResponse,
+                                style = MaterialTheme.typography.bodySmall,
+                                lineHeight = 18.sp
+                            )
+                        }
+                    }
+                }
+
                 // Clean Minimalism Highlight Banner Button (Diagnose Crop)
                 Card(
                     onClick = { viewModel.runDiagnosis() },
                     shape = RoundedCornerShape(28.dp),
                     colors = CardDefaults.cardColors(containerColor = MeyraAccentHighlight),
+
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(115.dp)
@@ -407,11 +498,7 @@ fun DoctorScreen(
                                 .weight(1f)
                                 .height(110.dp)
                                 .clickable {
-                                    try {
-                                        cameraLauncher.launch(null)
-                                    } catch (e: Exception) {
-                                        showCameraViewFinder = true
-                                    }
+                                    showCameraViewFinder = true
                                 },
                             shape = RoundedCornerShape(12.dp)
                         ) {
@@ -620,7 +707,8 @@ fun DoctorScreen(
                 enabled = !state.isLoading,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp),
+                    .height(52.dp)
+                    .testTag("diagnose_plant_button"),
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = MeyraGreenPrimary)
             ) {
@@ -647,6 +735,79 @@ fun DoctorScreen(
             }
         }
 
+        if (state.isLoading && state.streamingPreview.isNotBlank()) {
+            item {
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MeyraGreenPrimary.copy(alpha = 0.5f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "Streaming AI Preliminary Assessment...",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MeyraGreenPrimary
+                        )
+                        Text(
+                            text = state.streamingPreview,
+                            style = MaterialTheme.typography.bodySmall,
+                            lineHeight = 18.sp
+                        )
+                    }
+                }
+            }
+        }
+
+        state.errorMessage?.let { errMsg ->
+            item {
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = MeyraAlertRed.copy(alpha = 0.08f)),
+                    border = BorderStroke(1.dp, MeyraAlertRed),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("diagnosis_error_card")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = errMsg,
+                            color = MeyraAlertRed,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = { viewModel.runDiagnosis() },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Retry AI")
+                            }
+                            Button(
+                                onClick = { viewModel.logManualFieldCaseWithoutAi() },
+                                colors = ButtonDefaults.buttonColors(containerColor = MeyraGreenPrimary),
+                                modifier = Modifier
+                                    .weight(1.3f)
+                                    .testTag("log_manual_case_button")
+                            ) {
+                                Text("Log Manual Case (No AI)", fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // Diagnostic Report Output Card with Voice Readout
         state.currentResult?.let { result ->
             item {
@@ -656,20 +817,22 @@ fun DoctorScreen(
                     isSpeaking = isSpeaking,
                     onSpeak = { viewModel.speakDiagnosisResult(result) },
                     onStopSpeech = { viewModel.stopSpeaking() },
-                    onReset = { viewModel.resetDiagnosisForm() }
+                    onReset = { viewModel.resetDiagnosisForm() },
+                    onValidateByAgronomist = { name, notes ->
+                        viewModel.validateDiagnosis(result.localRecordId, result.firestoreRecordId, name, notes)
+                    }
                 )
             }
         }
     }
 
-    // Live Camera Scanner Guide & Viewfinder Modal
+    // CameraX Live Scanner Guide & Viewfinder Modal
     if (showCameraViewFinder) {
-        CameraScannerModal(
+        CameraXCaptureDialog(
             selectedLang = selectedLang,
             onDismiss = { showCameraViewFinder = false },
-            onCapture = {
-                showCameraViewFinder = false
-                cameraLauncher.launch(null)
+            onImageCaptured = { bitmap ->
+                viewModel.setCapturedImage(bitmap)
             },
             onSelectSample = { sampleRes ->
                 try {
@@ -792,8 +955,14 @@ fun DiagnosticResultCard(
     isSpeaking: Boolean,
     onSpeak: () -> Unit,
     onStopSpeech: () -> Unit,
-    onReset: () -> Unit
+    onReset: () -> Unit,
+    onValidateByAgronomist: (String, String) -> Unit = { _, _ -> }
 ) {
+    var showValidationDialog by remember { mutableStateOf(false) }
+    var agronomistNameInput by remember { mutableStateOf("") }
+    var agronomistNotesInput by remember { mutableStateOf("") }
+    val isValidated = result.validationStatus == "VALIDATED"
+
     Card(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -833,7 +1002,7 @@ fun DiagnosticResultCard(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Meyra DPHC Medical Diagnosis",
+                            text = "Meyra DPHC Medical Diagnosis • ${result.modelUsed}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -851,6 +1020,100 @@ fun DiagnosticResultCard(
                         fontWeight = FontWeight.Bold,
                         color = MeyraGreenPrimary
                     )
+                }
+            }
+
+            // Agronomist Validation Status Banner (Rule 7)
+            if (!isValidated) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MeyraWarningOrange.copy(alpha = 0.15f),
+                    border = BorderStroke(1.dp, MeyraWarningOrange),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Default.HourglassTop,
+                                contentDescription = null,
+                                tint = MeyraWarningOrange,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "PRELIMINARY AI TRIAGE",
+                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MeyraWarningOrange
+                            )
+                        }
+                        Text(
+                            text = "AI recommendations are preliminary field indicators. Under Ethiopian DPHC protocols, chemical and biological dosages must be verified by a licensed agronomist before farmer application.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Button(
+                            onClick = { showValidationDialog = true },
+                            colors = ButtonDefaults.buttonColors(containerColor = MeyraWarningOrange),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+                        ) {
+                            Icon(Icons.Default.VerifiedUser, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Agronomist Review & Validate")
+                        }
+                    }
+                }
+            } else {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MeyraGreenLight,
+                    border = BorderStroke(1.dp, MeyraGreenPrimary),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Default.CheckCircle,
+                                contentDescription = null,
+                                tint = MeyraGreenPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "VALIDATED BY AGRONOMIST",
+                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MeyraGreenDark
+                            )
+                        }
+                        if (result.agronomistName.isNotBlank()) {
+                            Text(
+                                text = "Verified by: ${result.agronomistName}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MeyraGreenDark
+                            )
+                        }
+                        if (result.agronomistNotes.isNotBlank() && !result.agronomistNotes.contains("Preliminary AI triage")) {
+                            Text(
+                                text = "Notes: ${result.agronomistNotes}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Text(
+                            text = "Treatment instructions authorized for field implementation.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MeyraGreenPrimary
+                        )
+                    }
                 }
             }
 
@@ -961,6 +1224,39 @@ fun DiagnosticResultCard(
                 }
             }
 
+            // Section 4: Bioscience & Biological Alternatives
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MeyraLeafMint.copy(alpha = 0.2f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Biotech, contentDescription = null, tint = MeyraGreenPrimary)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Bioscience & Bio-Control Alternatives",
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MeyraGreenDark
+                        )
+                    }
+                    Text(
+                        text = "• Pathogen Classification: ${result.pathogenCategory}",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "• Biological Options: ${result.organicOptions}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Text(
+                        text = "• Cultural / Post-Harvest: ${result.postHarvestAndPrevention}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+
             // Reset Button
             OutlinedButton(
                 onClick = onReset,
@@ -972,6 +1268,61 @@ fun DiagnosticResultCard(
                 Text("Scan Another Crop")
             }
         }
+    }
+
+    if (showValidationDialog) {
+        AlertDialog(
+            onDismissRequest = { showValidationDialog = false },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.VerifiedUser, contentDescription = null, tint = MeyraGreenPrimary)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Agronomist Field Validation", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = "Verify diagnostic parameters for ${result.cropName}: '${result.diagnosisTitle}' (${result.confidencePercent}% AI confidence).",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    OutlinedTextField(
+                        value = agronomistNameInput,
+                        onValueChange = { agronomistNameInput = it },
+                        label = { Text("Agronomist / Officer Name") },
+                        placeholder = { Text("e.g., Dr. Abera / Jimma DPHC") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = agronomistNotesInput,
+                        onValueChange = { agronomistNotesInput = it },
+                        label = { Text("Validation Notes & Adjustments") },
+                        placeholder = { Text("e.g., Verified foliar lesions; approved 5% neem bio-spray and shade pruning.") },
+                        minLines = 3,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val name = agronomistNameInput.ifBlank { "Meyra DPHC Field Agronomist" }
+                        val notes = agronomistNotesInput.ifBlank { "Field diagnosis confirmed and authorized." }
+                        onValidateByAgronomist(name, notes)
+                        showValidationDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MeyraGreenPrimary)
+                ) {
+                    Text("Validate & Authorize")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showValidationDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 }
 

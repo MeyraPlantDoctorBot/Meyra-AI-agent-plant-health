@@ -1,0 +1,336 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Registered farmer profile and agricultural region settings",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Unique Google user ID matching request.auth.uid"
+        },
+        "name": {
+          "type": "string",
+          "description": "Farmer or extension worker full name"
+        },
+        "phone": {
+          "type": "string",
+          "description": "Contact phone number"
+        },
+        "region": {
+          "type": "string",
+          "description": "Ethiopian administrative region (e.g., Oromia, Sidama, Amhara)"
+        },
+        "zoneWoreda": {
+          "type": "string",
+          "description": "Local zone or woreda jurisdiction"
+        },
+        "farmSizeHectares": {
+          "type": "number",
+          "description": "Total farm size in hectares"
+        },
+        "preferredLanguage": {
+          "type": "string",
+          "description": "Language code (EN, AM, OM)"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was created via FieldValue.serverTimestamp()"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last profile update via FieldValue.serverTimestamp()"
+        }
+      },
+      "required": ["userId", "name", "region", "createdAt"]
+    },
+    "CropDiagnosis": {
+      "title": "CropDiagnosis",
+      "description": "Digital plant health clinic diagnosis record",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Google User ID"
+        },
+        "cropName": {
+          "type": "string",
+          "description": "Name of the crop diagnosed (e.g. Coffee, Maize, Teff)"
+        },
+        "symptomDescription": {
+          "type": "string",
+          "description": "Symptom description entered by farmer or transcribing voice"
+        },
+        "diagnosisName": {
+          "type": "string",
+          "description": "Scientific or common diagnosis title"
+        },
+        "confidenceScore": {
+          "type": "integer",
+          "description": "Diagnostic confidence percentage (0-100)"
+        },
+        "ipmTreatmentPlan": {
+          "type": "string",
+          "description": "Integrated Pest Management action steps"
+        },
+        "organicControl": {
+          "type": "string",
+          "description": "Organic and biological treatment alternatives"
+        },
+        "chemicalControl": {
+          "type": "string",
+          "description": "Safe chemical options or note on biorationals"
+        },
+        "dosageAndSafety": {
+          "type": "string",
+          "description": "Dosage instructions and protective equipment warnings"
+        },
+        "severityLevel": {
+          "type": "string",
+          "description": "Severity assessment (Low, Moderate, High, Critical)"
+        },
+        "isResolved": {
+          "type": "boolean",
+          "description": "Whether the crop health condition has been successfully treated"
+        },
+        "languageUsed": {
+          "type": "string",
+          "description": "Language code used for the consultation"
+        },
+        "validationStatus": {
+          "type": "string",
+          "description": "Validation stage: PENDING_VALIDATION, VALIDATED, or REJECTED by agronomist"
+        },
+        "agronomistNotes": {
+          "type": "string",
+          "description": "Professional field notes or dosage corrections by licensed agronomist"
+        },
+        "agronomistName": {
+          "type": "string",
+          "description": "Full name of the verifying agronomist or extension officer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when diagnosis was recorded"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when diagnosis was updated"
+        }
+      },
+      "required": ["userId", "cropName", "diagnosisName", "confidenceScore", "createdAt"]
+    },
+    "PostHarvestRecord": {
+      "title": "PostHarvestRecord",
+      "description": "Post-harvest storage and hermetic packaging batch record",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Google User ID"
+        },
+        "cropName": {
+          "type": "string",
+          "description": "Crop harvested"
+        },
+        "harvestQuantityKg": {
+          "type": "number",
+          "description": "Quantity stored in kilograms"
+        },
+        "moistureContentPercent": {
+          "type": "number",
+          "description": "Grain moisture percentage at storage"
+        },
+        "storageMethod": {
+          "type": "string",
+          "description": "Storage technology used (PICS Hermetic Bag, Ash-lined Clay, Silo)"
+        },
+        "expectedLossReductionPercent": {
+          "type": "integer",
+          "description": "Estimated loss reduction percentage"
+        },
+        "marketTarget": {
+          "type": "string",
+          "description": "Intended cooperative or commercial market"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when storage batch was logged"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when storage batch was updated"
+        }
+      },
+      "required": ["userId", "cropName", "harvestQuantityKg", "storageMethod", "createdAt"]
+    },
+    "TreatmentRecord": {
+      "title": "TreatmentRecord",
+      "description": "Application record of biological or chemical crop treatments",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Google User ID"
+        },
+        "cropRecordId": {
+          "type": "string",
+          "description": "Reference ID to associated crop diagnosis"
+        },
+        "cropName": {
+          "type": "string",
+          "description": "Target crop name"
+        },
+        "treatmentName": {
+          "type": "string",
+          "description": "Name of applied treatment (e.g. 5% Neem Extract, Trichoderma)"
+        },
+        "treatmentType": {
+          "type": "string",
+          "description": "Category (Bio-Control, Botanical, Cultural, Chemical)"
+        },
+        "appliedDosage": {
+          "type": "string",
+          "description": "Applied rate and dilution"
+        },
+        "notes": {
+          "type": "string",
+          "description": "Field observations and conditions"
+        },
+        "effectiveness": {
+          "type": "string",
+          "description": "Outcome assessment (Effective, Moderate, Ineffective, Pending)"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when treatment was applied"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when treatment was updated"
+        }
+      },
+      "required": ["userId", "cropName", "treatmentName", "treatmentType", "createdAt"]
+    },
+    "AiAdvisory": {
+      "title": "AiAdvisory",
+      "description": "Preliminary Agricultural AI recommendation awaiting expert review",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "cropName": { "type": "string" },
+        "agroZone": { "type": "string" },
+        "targetAudience": { "type": "string" },
+        "languageCode": { "type": "string" },
+        "question": { "type": "string" },
+        "aiDraftRecommendation": { "type": "string" },
+        "modelUsed": { "type": "string" },
+        "reviewStatus": { "type": "string" },
+        "expertName": { "type": "string" },
+        "expertNotes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "cropName", "targetAudience", "languageCode", "question", "aiDraftRecommendation", "reviewStatus", "createdAt"]
+    },
+    "OfficialAdvisory": {
+      "title": "OfficialAdvisory",
+      "description": "Expert-verified official agricultural advisory safe for farmer dissemination",
+      "type": "object",
+      "properties": {
+        "cropName": { "type": "string" },
+        "agroZone": { "type": "string" },
+        "languageCode": { "type": "string" },
+        "title": { "type": "string" },
+        "advisoryText": { "type": "string" },
+        "approvedByName": { "type": "string" },
+        "approvedByUid": { "type": "string" },
+        "status": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["cropName", "languageCode", "title", "advisoryText", "approvedByName", "approvedByUid", "status", "createdAt"]
+    },
+    "AiMonitoringLog": {
+      "title": "AiMonitoringLog",
+      "description": "Sanitized AI service telemetry event (no farmer PII) readable only by administrators",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "domain": { "type": "string" },
+        "status": { "type": "string" },
+        "modelUsed": { "type": "string" },
+        "latencyMs": { "type": "integer" },
+        "languageCode": { "type": "string" },
+        "redactedPromptPreview": { "type": "string" },
+        "errorSummary": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "domain", "status", "modelUsed", "latencyMs", "languageCode", "createdAt"]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Admin role assignment document keyed by UID",
+      "type": "object",
+      "properties": {
+        "role": { "type": "string" },
+        "assignedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "ExpertRole": {
+      "title": "ExpertRole",
+      "description": "Licensed agronomist/expert role assignment document keyed by UID",
+      "type": "object",
+      "properties": {
+        "role": { "type": "string" },
+        "assignedAt": { "type": "string", "format": "date-time" }
+      }
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "UserProfile",
+      "description": "Farmer profile information scoped by authenticated user ID"
+    },
+    "/users/{userId}/diagnoses/{diagnosisId}": {
+      "schema": "CropDiagnosis",
+      "description": "Crop pathology diagnostic reports and biological prescriptions"
+    },
+    "/users/{userId}/post_harvest_records/{recordId}": {
+      "schema": "PostHarvestRecord",
+      "description": "Post-harvest crop batches and hermetic storage loss reduction tracking"
+    },
+    "/users/{userId}/treatments/{treatmentId}": {
+      "schema": "TreatmentRecord",
+      "description": "Log of biological and agronomic treatments applied by farmer"
+    },
+    "/users/{userId}/ai_advisories/{advisoryId}": {
+      "schema": "AiAdvisory",
+      "description": "Preliminary AI consultations requiring authorized expert review"
+    },
+    "/official_advisories/{advisoryId}": {
+      "schema": "OfficialAdvisory",
+      "description": "Official agronomist-approved advisories readable by signed-in users"
+    },
+    "/admin_ai_monitoring/{logId}": {
+      "schema": "AiMonitoringLog",
+      "description": "Append-only sanitized AI service telemetry readable only by administrators"
+    },
+    "/admins/{userId}": {
+      "schema": "AdminRole",
+      "description": "Authorized administrator allowlist"
+    },
+    "/experts/{userId}": {
+      "schema": "ExpertRole",
+      "description": "Authorized agronomist/expert allowlist"
+    }
+  }
+}

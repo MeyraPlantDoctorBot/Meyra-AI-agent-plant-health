@@ -19,5 +19,9 @@ data class CropHealthRecordEntity(
     val severityLevel: String, // Low, Moderate, High, Severe
     val languageUsed: String = "EN",
     val isResolved: Boolean = false,
+    val validationStatus: String = "PENDING_VALIDATION", // PENDING_VALIDATION or VALIDATED
+    val agronomistNotes: String = "",
+    val agronomistName: String = "",
+    val firestoreId: String? = null,
     val dateLogged: Long = System.currentTimeMillis()
 )

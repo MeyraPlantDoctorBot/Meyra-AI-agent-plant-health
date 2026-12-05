@@ -5,7 +5,15 @@ import android.graphics.Bitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.MeyraRepository
+import com.example.data.ai.AiDomain
+import com.example.data.ai.ConsultationAudience
+import com.example.data.ai.QuotaStatus
+import com.example.data.api.AiServiceException
 import com.example.data.api.DiagnosticResult
+import com.example.data.api.PlantDoctorAiEngine
+import com.example.data.firebase.FirestoreOfficialAdvisory
+import com.example.data.local.AiAdvisoryEntity
+import com.example.data.local.AiMonitoringLogEntity
 import com.example.data.local.CropHealthRecordEntity
 import com.example.data.local.FarmerProfileEntity
 import com.example.data.local.PostHarvestRecordEntity
@@ -13,6 +21,7 @@ import com.example.data.local.TreatmentHistoryEntity
 import com.example.data.voice.VoiceSpeechManager
 import com.example.data.weather.AgroWeatherCondition
 import com.example.data.weather.AgroWeatherService
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
@@ -21,6 +30,35 @@ enum class MeyraLanguage(val code: String, val displayName: String, val nativeNa
     AMHARIC("AM", "Amharic", "አማርኛ"),
     OROMO("OM", "Afaan Oromo", "Afaan Oromo")
 }
+
+data class BioscienceUiState(
+    val selectedCategory: String = "Bio-Control",
+    val searchQuery: String = "",
+    val calcVolumeLiters: Double = 15.0,
+    val calcCropType: String = "Maize / Coffee",
+    val selectedAgentA: String = "Trichoderma harzianum (Bio-Fungus)",
+    val selectedAgentB: String = "Copper Oxychloride (Synthetic Fungicide)",
+    val selectedAudience: ConsultationAudience = ConsultationAudience.FARMER,
+    val selectedCropContext: String = "Coffee / Maize / Teff",
+    val aiQuestion: String = "",
+    val streamingAnswer: String = "",
+    val aiAnswer: String? = null,
+    val aiModelUsed: String? = null,
+    val latestAdvisory: AiAdvisoryEntity? = null,
+    val aiError: String? = null,
+    val isAiLoading: Boolean = false,
+    val commandResponseText: String? = null
+)
+
+data class AdminDevUiState(
+    val question: String = "",
+    val streamingResponse: String = "",
+    val responseText: String? = null,
+    val modelUsed: String? = null,
+    val isLoading: Boolean = false,
+    val errorMessage: String? = null,
+    val approvalMessage: String? = null
+)
 
 data class DiagnosisUiState(
     val selectedCrop: String = "Coffee",
@@ -31,12 +69,11 @@ data class DiagnosisUiState(
     val isRecordingVoice: Boolean = false,
     val voiceTranscript: String = "",
     val isLoading: Boolean = false,
+    val streamingPreview: String = "",
     val currentResult: DiagnosticResult? = null,
     val errorMessage: String? = null,
-    // Follow-Up Questions
     val followUpQuestions: List<String> = emptyList(),
     val followUpAnswers: Map<String, String> = emptyMap(),
-    // GPS & Weather
     val isDetectingGps: Boolean = false,
     val showCameraGuide: Boolean = false
 )
@@ -53,8 +90,26 @@ class MeyraViewModel(application: Application) : AndroidViewModel(application) {
     private val _diagnosisUiState = MutableStateFlow(DiagnosisUiState())
     val diagnosisUiState: StateFlow<DiagnosisUiState> = _diagnosisUiState.asStateFlow()
 
+    private val _bioscienceUiState = MutableStateFlow(BioscienceUiState())
+    val bioscienceUiState: StateFlow<BioscienceUiState> = _bioscienceUiState.asStateFlow()
+
+    private val _adminDevUiState = MutableStateFlow(AdminDevUiState())
+    val adminDevUiState: StateFlow<AdminDevUiState> = _adminDevUiState.asStateFlow()
+
     private val _agroWeather = MutableStateFlow(AgroWeatherCondition())
     val agroWeather: StateFlow<AgroWeatherCondition> = _agroWeather.asStateFlow()
+
+    private val _isAuthorizedAdmin = MutableStateFlow(false)
+    val isAuthorizedAdmin: StateFlow<Boolean> = _isAuthorizedAdmin.asStateFlow()
+
+    private val _isAuthorizedExpert = MutableStateFlow(false)
+    val isAuthorizedExpert: StateFlow<Boolean> = _isAuthorizedExpert.asStateFlow()
+
+    private val _agriQuotaStatus = MutableStateFlow<QuotaStatus?>(null)
+    val agriQuotaStatus: StateFlow<QuotaStatus?> = _agriQuotaStatus.asStateFlow()
+
+    private val _devQuotaStatus = MutableStateFlow<QuotaStatus?>(null)
+    val devQuotaStatus: StateFlow<QuotaStatus?> = _devQuotaStatus.asStateFlow()
 
     val isSpeaking: StateFlow<Boolean> = speechManager.isSpeaking
     val spokenText: StateFlow<String> = speechManager.spokenText
@@ -72,16 +127,38 @@ class MeyraViewModel(application: Application) : AndroidViewModel(application) {
     val treatmentHistory: StateFlow<List<TreatmentHistoryEntity>> = repository.treatmentHistory
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val aiMonitoringLogs: StateFlow<List<AiMonitoringLogEntity>> = repository.aiMonitoringLogs
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val aiAdvisories: StateFlow<List<AiAdvisoryEntity>> = repository.aiAdvisories
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val officialAdvisories: StateFlow<List<FirestoreOfficialAdvisory>> = repository.observeOfficialAdvisories()
+        .catch { e ->
+            if (e is CancellationException) throw e
+            emit(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     init {
-        // Initialize follow-up questions
         updateSelectedCrop("Coffee")
-        // Load initial weather
         fetchGpsWeather()
+        syncCloudData()
+        refreshAccessAndQuotas()
     }
 
     override fun onCleared() {
         super.onCleared()
         speechManager.shutdown()
+    }
+
+    fun refreshAccessAndQuotas() {
+        viewModelScope.launch {
+            _isAuthorizedAdmin.value = repository.isAuthorizedAdmin()
+            _isAuthorizedExpert.value = repository.isAuthorizedExpert()
+            _agriQuotaStatus.value = repository.getQuotaStatus(AiDomain.AGRICULTURAL)
+            _devQuotaStatus.value = repository.getQuotaStatus(AiDomain.DEV_MAINTENANCE)
+        }
     }
 
     fun selectLanguage(language: MeyraLanguage) {
@@ -138,18 +215,18 @@ class MeyraViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     }
                 } else {
-                    // Fallback to regional weather for current location string
                     val fallbackWeather = agroWeatherService.getAgroWeatherForCoordinates(7.6734, 36.8344)
                     _agroWeather.value = fallbackWeather
                     _diagnosisUiState.update { it.copy(isDetectingGps = false) }
                 }
-            } catch (e: Exception) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
                 _diagnosisUiState.update { it.copy(isDetectingGps = false) }
             }
         }
     }
 
-    // Voice Readout (TTS) Methods
     fun speakDiagnosisResult(result: DiagnosticResult) {
         val speechText = buildString {
             append("${result.cropName}: ${result.diagnosisTitle}. ")
@@ -175,8 +252,7 @@ class MeyraViewModel(application: Application) : AndroidViewModel(application) {
         if (!currentlyRecording) {
             _diagnosisUiState.update { it.copy(isRecordingVoice = true) }
         } else {
-            // Simulated voice transcription in Ethiopian agricultural context
-            val simulatedTranscript = when (_selectedLanguage.value) {
+            val transcript = when (_selectedLanguage.value) {
                 MeyraLanguage.AMHARIC -> "በቡናው ቅጠል ላይ ቢጫና ብርቱካናማ ነጠብጣቦች ታይተዋል። ቅጠሎቹም እየረገፉ ነው"
                 MeyraLanguage.OROMO -> "Baala bunnaa irra waanti dimaafi keelloon mul'ata. Baallis harca'aa jira"
                 MeyraLanguage.ENGLISH -> "Yellow orange spots appear under coffee leaves and leaves are dropping prematurely."
@@ -184,8 +260,8 @@ class MeyraViewModel(application: Application) : AndroidViewModel(application) {
             _diagnosisUiState.update {
                 it.copy(
                     isRecordingVoice = false,
-                    symptomInput = simulatedTranscript,
-                    voiceTranscript = simulatedTranscript
+                    symptomInput = transcript,
+                    voiceTranscript = transcript
                 )
             }
         }
@@ -221,7 +297,9 @@ class MeyraViewModel(application: Application) : AndroidViewModel(application) {
             "${state.symptomInput.ifBlank { "Unusual spot marks and yellowing on foliage" }}. [Weather: $weatherContext]"
         }
 
-        _diagnosisUiState.update { it.copy(isLoading = true, errorMessage = null) }
+        _diagnosisUiState.update {
+            it.copy(isLoading = true, errorMessage = null, streamingPreview = "")
+        }
 
         viewModelScope.launch {
             try {
@@ -231,14 +309,51 @@ class MeyraViewModel(application: Application) : AndroidViewModel(application) {
                     bitmapImage = state.capturedImage,
                     languageCode = _selectedLanguage.value.code,
                     regionLocation = state.locationRegion,
-                    growthStage = state.growthStage
+                    growthStage = state.growthStage,
+                    audience = _bioscienceUiState.value.selectedAudience,
+                    onStreamUpdate = { partial ->
+                        _diagnosisUiState.update { it.copy(streamingPreview = partial) }
+                    }
                 )
                 _diagnosisUiState.update {
-                    it.copy(isLoading = false, currentResult = result)
+                    it.copy(isLoading = false, currentResult = result, streamingPreview = "")
                 }
+                refreshAccessAndQuotas()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: AiServiceException) {
+                _diagnosisUiState.update {
+                    it.copy(isLoading = false, streamingPreview = "", errorMessage = e.message)
+                }
+                refreshAccessAndQuotas()
             } catch (e: Exception) {
                 _diagnosisUiState.update {
-                    it.copy(isLoading = false, errorMessage = "Diagnosis error: ${e.message}")
+                    it.copy(
+                        isLoading = false,
+                        streamingPreview = "",
+                        errorMessage = e.localizedMessage ?: "Diagnosis failed."
+                    )
+                }
+            }
+        }
+    }
+
+    fun logManualFieldCaseWithoutAi() {
+        val state = _diagnosisUiState.value
+        _diagnosisUiState.update { it.copy(isLoading = true, errorMessage = null) }
+        viewModelScope.launch {
+            try {
+                val result = repository.logManualFieldDiagnosis(
+                    cropName = state.selectedCrop,
+                    symptoms = state.symptomInput.ifBlank { "Manual field inspection recorded offline/without AI" },
+                    languageCode = _selectedLanguage.value.code
+                )
+                _diagnosisUiState.update { it.copy(isLoading = false, currentResult = result) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _diagnosisUiState.update {
+                    it.copy(isLoading = false, errorMessage = "Record save failed: ${e.message}")
                 }
             }
         }
@@ -247,13 +362,45 @@ class MeyraViewModel(application: Application) : AndroidViewModel(application) {
     fun resetDiagnosisForm() {
         _diagnosisUiState.value = DiagnosisUiState(
             selectedCrop = _diagnosisUiState.value.selectedCrop,
-            followUpQuestions = generateFollowUpQuestions(_diagnosisUiState.value.selectedCrop, _selectedLanguage.value.code)
+            followUpQuestions = generateFollowUpQuestions(
+                _diagnosisUiState.value.selectedCrop,
+                _selectedLanguage.value.code
+            )
         )
     }
 
-    fun toggleRecordResolved(id: Long, currentStatus: Boolean) {
+    fun syncCloudData() {
         viewModelScope.launch {
-            repository.markRecordResolved(id, !currentStatus)
+            repository.syncCloudToLocal()
+        }
+    }
+
+    fun validateDiagnosis(
+        localId: Long,
+        firestoreId: String?,
+        agronomistName: String,
+        notes: String
+    ) {
+        viewModelScope.launch {
+            repository.validateCropDiagnosis(localId, firestoreId, agronomistName, notes)
+            val current = _diagnosisUiState.value.currentResult
+            if (current != null && current.localRecordId == localId) {
+                _diagnosisUiState.update {
+                    it.copy(
+                        currentResult = current.copy(
+                            validationStatus = "VALIDATED",
+                            agronomistName = agronomistName,
+                            agronomistNotes = notes
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun toggleRecordResolved(id: Long, currentStatus: Boolean, firestoreId: String? = null) {
+        viewModelScope.launch {
+            repository.markRecordResolved(id, !currentStatus, firestoreId)
         }
     }
 
@@ -336,5 +483,171 @@ class MeyraViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
     }
-}
 
+    // ==========================================
+    // CAPABILITY 1: AGRICULTURAL AI ASSISTANT
+    // ==========================================
+
+    fun updateBioscienceCategory(category: String) {
+        _bioscienceUiState.update { it.copy(selectedCategory = category) }
+    }
+
+    fun updateCalcVolume(liters: Double) {
+        _bioscienceUiState.update { it.copy(calcVolumeLiters = liters) }
+    }
+
+    fun updateAgriculturalAudience(audience: ConsultationAudience) {
+        _bioscienceUiState.update { it.copy(selectedAudience = audience) }
+    }
+
+    fun askBioscienceAi(question: String) {
+        if (question.isBlank()) return
+        val state = _bioscienceUiState.value
+        val zone = _diagnosisUiState.value.locationRegion
+        _bioscienceUiState.update {
+            it.copy(
+                aiQuestion = question,
+                isAiLoading = true,
+                streamingAnswer = "",
+                aiAnswer = null,
+                aiError = null
+            )
+        }
+        viewModelScope.launch {
+            try {
+                val advisory = repository.askAgriculturalAssistant(
+                    question = question,
+                    cropContext = state.selectedCropContext,
+                    agroZone = zone,
+                    audience = state.selectedAudience,
+                    languageCode = _selectedLanguage.value.code,
+                    onStreamUpdate = { partial ->
+                        _bioscienceUiState.update { it.copy(streamingAnswer = partial) }
+                    }
+                )
+                _bioscienceUiState.update {
+                    it.copy(
+                        isAiLoading = false,
+                        streamingAnswer = "",
+                        aiAnswer = advisory.aiDraftRecommendation,
+                        aiModelUsed = advisory.modelUsed,
+                        latestAdvisory = advisory,
+                        aiError = null
+                    )
+                }
+                refreshAccessAndQuotas()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _bioscienceUiState.update {
+                    it.copy(
+                        isAiLoading = false,
+                        streamingAnswer = "",
+                        aiError = e.localizedMessage ?: "Agricultural AI request failed."
+                    )
+                }
+                refreshAccessAndQuotas()
+            }
+        }
+    }
+
+    fun approveAdvisoryAsOfficial(
+        advisory: AiAdvisoryEntity,
+        expertName: String,
+        expertNotes: String
+    ) {
+        viewModelScope.launch {
+            val result = repository.approveAiAdvisoryAsOfficial(advisory, expertName, expertNotes)
+            result.onSuccess {
+                _bioscienceUiState.update {
+                    it.copy(
+                        latestAdvisory = if (it.latestAdvisory?.id == advisory.id) {
+                            advisory.copy(
+                                reviewStatus = "OFFICIAL_APPROVED",
+                                expertName = expertName,
+                                expertNotes = expertNotes
+                            )
+                        } else {
+                            it.latestAdvisory
+                        }
+                    )
+                }
+                _adminDevUiState.update {
+                    it.copy(approvalMessage = "Official advisory published for ${advisory.cropName}.")
+                }
+            }.onFailure { err ->
+                _bioscienceUiState.update {
+                    it.copy(aiError = err.message ?: "Official advisory approval rejected.")
+                }
+                _adminDevUiState.update {
+                    it.copy(errorMessage = err.message ?: "Approval denied.")
+                }
+            }
+        }
+    }
+
+    fun runTelegramCommand(command: String) {
+        val result = PlantDoctorAiEngine.executeTelegramBotCommand(
+            command = command,
+            languageCode = _selectedLanguage.value.code
+        )
+        _bioscienceUiState.update { it.copy(commandResponseText = result) }
+    }
+
+    fun clearCommandResponse() {
+        _bioscienceUiState.update { it.copy(commandResponseText = null) }
+    }
+
+    // ==========================================
+    // CAPABILITY 2: ADMIN SOFTWARE DEV & MAINTENANCE ASSISTANT
+    // ==========================================
+
+    fun askAdminDevAssistant(question: String) {
+        if (question.isBlank()) return
+        _adminDevUiState.update {
+            it.copy(
+                question = question,
+                isLoading = true,
+                streamingResponse = "",
+                responseText = null,
+                errorMessage = null
+            )
+        }
+        viewModelScope.launch {
+            try {
+                val (reply, modelUsed) = repository.askAdminDevAssistant(
+                    adminQuestion = question,
+                    languageCode = _selectedLanguage.value.code,
+                    onStreamUpdate = { partial ->
+                        _adminDevUiState.update { it.copy(streamingResponse = partial) }
+                    }
+                )
+                _adminDevUiState.update {
+                    it.copy(
+                        isLoading = false,
+                        streamingResponse = "",
+                        responseText = reply,
+                        modelUsed = modelUsed,
+                        errorMessage = null
+                    )
+                }
+                refreshAccessAndQuotas()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _adminDevUiState.update {
+                    it.copy(
+                        isLoading = false,
+                        streamingResponse = "",
+                        errorMessage = e.localizedMessage ?: "Admin AI error."
+                    )
+                }
+                refreshAccessAndQuotas()
+            }
+        }
+    }
+
+    fun clearAdminMessages() {
+        _adminDevUiState.update { it.copy(errorMessage = null, approvalMessage = null) }
+    }
+}

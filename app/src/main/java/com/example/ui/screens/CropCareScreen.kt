@@ -73,15 +73,22 @@ fun CropCareScreen(
                 onClick = { selectedTab = 2 },
                 text = { Text("IPM Tactics", fontSize = 12.sp) }
             )
+            Tab(
+                selected = selectedTab == 3,
+                onClick = { selectedTab = 3 },
+                text = { Text("Post-Harvest", fontSize = 12.sp) }
+            )
         }
 
         when (selectedTab) {
             0 -> EthiopianCropsList(crops = crops)
             1 -> SoilHealthGuide(selectedLang = selectedLang)
             2 -> IpmTacticsGuide(selectedLang = selectedLang)
+            3 -> PostHarvestScreen(viewModel = viewModel)
         }
     }
 }
+
 
 @Composable
 fun EthiopianCropsList(crops: List<com.example.data.knowledge.EthiopianCropInfo>) {

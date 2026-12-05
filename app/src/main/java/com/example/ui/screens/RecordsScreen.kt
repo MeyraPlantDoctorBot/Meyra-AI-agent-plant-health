@@ -122,7 +122,8 @@ fun RecordsScreen(
         when (selectedSubtab) {
             0 -> CropHealthHistoryList(
                 records = records,
-                onToggleResolved = { id, status -> viewModel.toggleRecordResolved(id, status) }
+                onToggleResolved = { id, status, firestoreId -> viewModel.toggleRecordResolved(id, status, firestoreId) },
+                onValidateDiagnosis = { id, firestoreId, name, notes -> viewModel.validateDiagnosis(id, firestoreId, name, notes) }
             )
             1 -> TreatmentHistoryList(treatments = treatments)
             2 -> AgronomistAnalyticsDashboard(records = records)
@@ -144,7 +145,8 @@ fun RecordsScreen(
 @Composable
 fun CropHealthHistoryList(
     records: List<CropHealthRecordEntity>,
-    onToggleResolved: (Long, Boolean) -> Unit
+    onToggleResolved: (Long, Boolean, String?) -> Unit,
+    onValidateDiagnosis: (Long, String?, String, String) -> Unit = { _, _, _, _ -> }
 ) {
     if (records.isEmpty()) {
         OutlinedCard(
@@ -195,7 +197,7 @@ fun CropHealthHistoryList(
 
                             FilterChip(
                                 selected = record.isResolved,
-                                onClick = { onToggleResolved(record.id, record.isResolved) },
+                                onClick = { onToggleResolved(record.id, record.isResolved, record.firestoreId) },
                                 label = {
                                     Text(
                                         if (record.isResolved) "Resolved" else "Active",
@@ -207,6 +209,47 @@ fun CropHealthHistoryList(
                                     selectedLabelColor = Color.White
                                 )
                             )
+                        }
+
+                        // Validation Status Badge
+                        if (record.validationStatus == "VALIDATED") {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MeyraGreenLight
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Default.VerifiedUser, contentDescription = null, tint = MeyraGreenDark, modifier = Modifier.size(14.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = "Validated: ${record.agronomistName.ifBlank { "Agronomist Verified" }}",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MeyraGreenDark
+                                    )
+                                }
+                            }
+                        } else {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MeyraWarningOrange.copy(alpha = 0.12f)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Default.HourglassTop, contentDescription = null, tint = MeyraWarningOrange, modifier = Modifier.size(14.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = "Preliminary AI Triage (Pending Agronomist)",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MeyraWarningOrange
+                                    )
+                                }
+                            }
                         }
 
                         Text(

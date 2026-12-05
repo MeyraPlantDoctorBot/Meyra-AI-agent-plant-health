@@ -22,6 +22,12 @@ interface MeyraDao {
     @Query("UPDATE crop_health_records SET isResolved = :isResolved WHERE id = :id")
     suspend fun updateRecordStatus(id: Long, isResolved: Boolean)
 
+    @Query("UPDATE crop_health_records SET validationStatus = :status, agronomistName = :agronomistName, agronomistNotes = :notes WHERE id = :id")
+    suspend fun updateValidationStatus(id: Long, status: String, agronomistName: String, notes: String)
+
+    @Query("UPDATE crop_health_records SET firestoreId = :firestoreId WHERE id = :id")
+    suspend fun updateFirestoreId(id: Long, firestoreId: String)
+
     @Query("DELETE FROM crop_health_records WHERE id = :id")
     suspend fun deleteCropHealthRecord(id: Long)
 
@@ -41,4 +47,28 @@ interface MeyraDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertTreatmentHistory(treatment: TreatmentHistoryEntity): Long
+
+    // AI Monitoring Logs
+    @Query("SELECT * FROM ai_monitoring_logs ORDER BY createdAt DESC LIMIT 100")
+    fun getRecentAiMonitoringLogs(): Flow<List<AiMonitoringLogEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAiMonitoringLog(log: AiMonitoringLogEntity): Long
+
+    // AI Agricultural Advisories (Expert Review Queue)
+    @Query("SELECT * FROM ai_advisories ORDER BY createdAt DESC")
+    fun getAllAiAdvisories(): Flow<List<AiAdvisoryEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAiAdvisory(advisory: AiAdvisoryEntity): Long
+
+    @Query("UPDATE ai_advisories SET reviewStatus = :status, expertName = :expertName, expertNotes = :expertNotes, reviewedAt = :reviewedAt, firestoreId = COALESCE(:firestoreId, firestoreId) WHERE id = :id")
+    suspend fun updateAiAdvisoryReview(
+        id: Long,
+        status: String,
+        expertName: String,
+        expertNotes: String,
+        reviewedAt: Long,
+        firestoreId: String? = null
+    )
 }
